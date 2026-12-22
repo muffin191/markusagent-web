@@ -160,13 +160,76 @@ AGENT_NAME=
 
 These are required for the voice agent functionality to work with your LiveKit project.
 
-If you are deploying this web app to Vercel and want the STS and chat routes to work, also set:
+For local chat development, run Ollama and pull the text and vision models:
+
+```sh
+ollama pull mistral
+ollama pull qwen2.5vl:3b
+```
+
+With no OpenAI key, development defaults to Ollama using `http://127.0.0.1:11434`,
+`mistral:latest` for text, and `qwen2.5vl:3b` for image input. Override these with
+`AI_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and `OLLAMA_VISION_MODEL`. Image uploads
+and pasted images must be JPEG, PNG, or WebP under 8 MB. The Capture button prompts you to choose
+a screen or window; while sharing is active, each message sends one resized current frame to the
+local Ollama vision model. Click **Stop sharing** to end capture; no frames are sent automatically.
+The image model is kept loaded for 10 minutes to reduce cold-start delay. Ollama must be running on
+the same machine as the Next.js server; a Vercel deployment cannot reach your computer's `localhost`.
+The **Webcam** button requests camera permission, shows a local preview, and uses the same
+on-demand snapshots and periodic updates while enabled. Click **Stop cam** to turn the camera off.
+Snapshots are sent to the local Ollama instance for analysis and are not saved as image files by
+the app.
+
+To use OpenAI directly, set `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL`
+(defaults to `gpt-6.3-astra`) and `OPENAI_BASE_URL` (defaults to `https://api.openai.com/v1`).
+The chat model selector can switch between local Mistral, Astra 6.2 Sol (`gpt-6.2-sol`), and Astra
+6.3 (`gpt-6.3-astra`). Astra selections require `OPENAI_API_KEY`; the key stays on the server and
+is never sent to the browser. Image, webcam, and screen inputs continue to use the configured local
+Ollama vision model.
+
+The optional browser helper uses the separate local Playwright Chromium session, not tabs in your
+regular browser. Start the Flask backend on `127.0.0.1:5000` and set
+`LOCAL_BROWSER_CONTROL_ENABLED=true` only for local use. It only opens public HTTP(S) pages,
+blocks requests to private/local network addresses, and reads visible page text. You can search the
+current site through a same-site GET search form. In the Browser tools task field, enter short
+commands such as “search white Nike shoes”, “clik 5th img”, “open 3rd result”, “click 2nd link”,
+“add to cart”, or “click Continue shopping”. Common command and visible-label spelling mistakes are
+corrected when the intended action is clear; Markus asks for confirmation before acting. Numbered
+image, link, and button commands act on visible page elements; which items are available depends on
+the website. Search may first
+dismiss Amazon’s “Continue shopping” prompt as part of the same
+confirmed search. Navigation uses a bounded DOM-ready wait, and public-host DNS results are cached
+briefly to avoid slowing pages with many assets. Empty or blocked pages are reported as errors
+instead of appearing to load successfully. Search, result selection, exact-text clicks, and cart
+additions each require confirmation.
+Product-result selection currently supports Amazon-style product cards and common search-result
+layouts. Purchase and checkout controls are blocked and must be completed manually. It does not
+expose desktop mouse/keyboard control, arbitrary form filling, or unconfirmed browser actions.
+
+For owner-only browser control from the hosted site without deploying a second backend, you can run
+`hosted_browser_tunnel.py` on the computer running the local Flask backend, then publish only its
+browser-action routes through a temporary Cloudflare Quick Tunnel. Set `AUTOMATION_ACCESS_KEY` to
+the same random value (32+ characters) on the tunnel process and in the website deployment; set
+`BROWSER_BACKEND_URL` in the website deployment to the tunnel's HTTPS URL. Also set
+`BROWSER_CONTROL_ENABLED=true`, `BROWSER_CONTROL_PASSWORD` (20+ characters), and
+`BROWSER_CONTROL_SESSION_SECRET` (32+ characters) on the website. Do not change
+`JARVIS_BACKEND_URL`; it remains the chat/STS backend setting. The tunnel bridge binds only to
+loopback, requires the shared key, and forwards only the allowlisted browser endpoints.
+
+The Quick Tunnel URL is temporary and changes when restarted. Browser tools only work while the
+computer, local Flask backend, and tunnel are running. This is a free testing setup, not an always-on
+production service. Keep secrets in deployment settings and environment variables, never in source
+control. The browser itself is a shared single-owner session.
+
+If you are deploying this web app to Vercel and want the STS and backend chat routes to work, set:
 
 ```env
 JARVIS_BACKEND_URL=https://your-jarvis-backend.example.com
 ```
 
 Those API routes proxy to your Jarvis backend for `/chat`, `/sts`, `/history`, and `/sts/status`.
+Set `AI_PROVIDER=backend` to use the backend chat proxy even if an OpenAI API key is configured.
+Never commit API keys to source control.
 
 ## Contributing
 
