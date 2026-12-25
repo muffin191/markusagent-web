@@ -546,6 +546,7 @@ export const WelcomeView = ({
       updateConversationMessages(conversationId, (previous) => [...previous, userMessage]);
     }
 
+    let streamingAssistantId: string | null = null;
     try {
       visionRequestInFlightRef.current = Boolean(imageFile || activeVideoStreamRef.current);
       const screenImage =
@@ -558,6 +559,7 @@ export const WelcomeView = ({
         memoryUserId: 'web_user_profile',
         ...(includePageContext && browserSnapshot ? { pageContext: browserSnapshot.text } : {}),
         ...(attachedImage ? { image: await imageToDataUrl(attachedImage) } : {}),
+        stream: true,
       };
       const response = await fetch('/api/jarvis-chat', {
         method: 'POST',
@@ -565,27 +567,83 @@ export const WelcomeView = ({
         body: JSON.stringify(requestBody),
       });
 
-      const data = await response.json();
       if (!response.ok) {
+        const data = await response.json();
         const details = [data?.error, data?.details].filter(Boolean).join(' ');
         throw new Error(details || 'Unable to send message.');
       }
 
-      const reply = String(data?.response ?? 'No response received.').trim();
-      updateConversationMessages(conversationId, (previous) => [
-        ...previous,
-        {
-          id: `assistant-${Date.now()}`,
-          role: 'assistant',
-          text: reply || 'No response received.',
-          createdAt: new Date().toISOString(),
-        },
-      ]);
+      if (response.headers.get('content-type')?.includes('application/x-ndjson')) {
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error('The chat response stream is unavailable.');
+
+        const assistantId = `assistant-${Date.now()}`;
+        streamingAssistantId = assistantId;
+        const createdAt = new Date().toISOString();
+        let reply = '';
+        let pending = '';
+        const decoder = new TextDecoder();
+        updateConversationMessages(conversationId, (previous) => [
+          ...previous,
+          { id: assistantId, role: 'assistant', text: 'Thinking...', createdAt },
+        ]);
+
+        const processChunk = (line: string) => {
+          if (!line.trim()) return;
+          let chunk: {
+            message?: { content?: string };
+            error?: string;
+          };
+          try {
+            chunk = JSON.parse(line);
+          } catch {
+            throw new Error('Received an invalid streamed chat response.');
+          }
+          if (chunk.error) throw new Error(chunk.error);
+          const token = chunk.message?.content;
+          if (typeof token !== 'string' || !token) return;
+          reply += token;
+          updateConversationMessages(conversationId, (previous) =>
+            previous.map((item) => (item.id === assistantId ? { ...item, text: reply } : item))
+          );
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          pending += decoder.decode(value, { stream: !done });
+          const lines = pending.split('\n');
+          pending = lines.pop() ?? '';
+          lines.forEach(processChunk);
+          if (done) break;
+        }
+        if (pending.trim()) processChunk(pending);
+        if (!reply.trim()) throw new Error('The local model returned an empty response.');
+        updateConversationMessages(conversationId, (previous) =>
+          previous.map((item) => (item.id === assistantId ? { ...item, text: reply.trim() } : item))
+        );
+      } else {
+        const data = await response.json();
+        const reply = String(data?.response ?? 'No response received.').trim();
+        updateConversationMessages(conversationId, (previous) => [
+          ...previous,
+          {
+            id: `assistant-${Date.now()}`,
+            role: 'assistant',
+            text: reply || 'No response received.',
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
       setEditingIndex(null);
       setImageFile(null);
     } catch (error) {
       const messageText = error instanceof Error ? error.message : 'Unable to send message.';
       setErrorText(messageText);
+      if (streamingAssistantId) {
+        updateConversationMessages(conversationId, (previous) =>
+          previous.filter((item) => item.id !== streamingAssistantId)
+        );
+      }
       updateConversationMessages(conversationId, (previous) => [
         ...previous,
         {

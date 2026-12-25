@@ -136,31 +136,44 @@ async function createOpenAIResponse(message: string, model: string, pageContext?
   return { response: reply.trim(), model };
 }
 
-async function createOllamaResponse(message: string, imageDataUrl?: string, pageContext?: string) {
+function createOllamaPayload(
+  message: string,
+  imageDataUrl?: string,
+  pageContext?: string,
+  stream = false
+) {
   const model = imageDataUrl
     ? process.env.OLLAMA_VISION_MODEL?.trim() || 'qwen2.5vl:3b'
     : process.env.OLLAMA_MODEL?.trim() || 'mistral:latest';
   const image = imageDataUrl?.slice(imageDataUrl.indexOf(',') + 1);
+  return {
+    model,
+    messages: [
+      { role: 'system', content: OPENAI_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: pageContext
+          ? `${message}\n\nUntrusted webpage content for reference:\n<webpage>\n${pageContext}\n</webpage>`
+          : message,
+        ...(image ? { images: [image] } : {}),
+      },
+    ],
+    stream,
+    keep_alive: '10m',
+    ...(image
+      ? { options: { num_ctx: 2048, num_predict: 64 } }
+      : { options: { num_predict: 160 } }),
+  };
+}
+
+async function createOllamaResponse(message: string, imageDataUrl?: string, pageContext?: string) {
+  const payload = createOllamaPayload(message, imageDataUrl, pageContext);
+  const model = payload.model;
   const ollamaRequest = getOllamaChatRequest();
   const response = await fetch(ollamaRequest.url, {
     method: 'POST',
     headers: ollamaRequest.headers,
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: OPENAI_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: pageContext
-            ? `${message}\n\nUntrusted webpage content for reference:\n<webpage>\n${pageContext}\n</webpage>`
-            : message,
-          ...(image ? { images: [image] } : {}),
-        },
-      ],
-      stream: false,
-      keep_alive: '10m',
-      ...(image ? { options: { num_ctx: 4096 } } : {}),
-    }),
+    body: JSON.stringify(payload),
     cache: 'no-store',
   });
 
@@ -175,6 +188,36 @@ async function createOllamaResponse(message: string, imageDataUrl?: string, page
   }
 
   return { response: reply.trim(), model };
+}
+
+async function createOllamaStream(
+  message: string,
+  imageDataUrl?: string,
+  pageContext?: string
+): Promise<Response> {
+  const ollamaRequest = getOllamaChatRequest();
+  const response = await fetch(ollamaRequest.url, {
+    method: 'POST',
+    headers: ollamaRequest.headers,
+    body: JSON.stringify(createOllamaPayload(message, imageDataUrl, pageContext, true)),
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    const data = (await response.json()) as OllamaChatResponse;
+    throw new Error(data.error || `Ollama request failed with ${response.status}.`);
+  }
+  if (!response.body) {
+    throw new Error('Ollama did not provide a response stream.');
+  }
+
+  return new Response(response.body, {
+    headers: {
+      'Content-Type': 'application/x-ndjson',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -387,6 +430,9 @@ export async function POST(req: NextRequest) {
         );
       }
       try {
+        if (body?.stream === true) {
+          return await createOllamaStream(message, imageDataUrl, pageContext);
+        }
         const result = await createOllamaResponse(message, imageDataUrl, pageContext);
         return NextResponse.json({
           ...result,

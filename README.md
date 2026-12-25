@@ -216,7 +216,9 @@ to locally running Ollama, so normal Mistral chat does not need OpenAI API billi
 `BROWSER_CONTROL_SESSION_SECRET` (32+ characters) on the website. Do not change
 `JARVIS_BACKEND_URL`; it remains the chat/STS backend setting. The tunnel bridge binds only to
 loopback, requires the shared key, and forwards only allowlisted browser and Ollama chat endpoints.
-Hosted Mistral chat through the PC relay requires signing in to Markus first.
+Hosted Mistral chat through the PC relay requires signing in to Markus first. Mistral text streams
+into the chat as it is generated; outputs are capped to keep responses shorter. Image analysis uses
+the original image and a shorter output cap, but response time depends on the PC and is not guaranteed.
 
 The Quick Tunnel URL is temporary and changes when restarted. Browser tools only work while the
 computer, local Flask backend, and tunnel are running. This is a free testing setup, not an always-on
