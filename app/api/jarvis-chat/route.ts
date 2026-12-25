@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  BROWSER_SESSION_COOKIE,
+  getBrowserSessionSecret,
+  isValidBrowserSession,
+} from '@/lib/browser-auth';
 
 function getBackendCandidates() {
   const envUrl = (process.env.JARVIS_BACKEND_URL ?? '').trim();
@@ -60,6 +65,28 @@ function getOllamaBaseUrl() {
   return (process.env.OLLAMA_BASE_URL?.trim() || 'http://127.0.0.1:11434').replace(/\/+$/, '');
 }
 
+function getOllamaChatRequest(): { url: string; headers: Record<string, string> } {
+  const hostedBridgeUrl = process.env.BROWSER_BACKEND_URL?.trim().replace(/\/+$/, '');
+  if (hostedBridgeUrl) {
+    const automationKey = process.env.AUTOMATION_ACCESS_KEY;
+    if (!automationKey) {
+      throw new Error('Hosted Ollama requires AUTOMATION_ACCESS_KEY to be set on the website.');
+    }
+    return {
+      url: `${hostedBridgeUrl}/ollama/api/chat`,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Automation-Key': automationKey,
+      },
+    };
+  }
+
+  return {
+    url: `${getOllamaBaseUrl()}/api/chat`,
+    headers: { 'Content-Type': 'application/json' },
+  };
+}
+
 async function createOpenAIResponse(message: string, model: string, pageContext?: string) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -114,9 +141,10 @@ async function createOllamaResponse(message: string, imageDataUrl?: string, page
     ? process.env.OLLAMA_VISION_MODEL?.trim() || 'qwen2.5vl:3b'
     : process.env.OLLAMA_MODEL?.trim() || 'mistral:latest';
   const image = imageDataUrl?.slice(imageDataUrl.indexOf(',') + 1);
-  const response = await fetch(`${getOllamaBaseUrl()}/api/chat`, {
+  const ollamaRequest = getOllamaChatRequest();
+  const response = await fetch(ollamaRequest.url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: ollamaRequest.headers,
     body: JSON.stringify({
       model,
       messages: [
@@ -346,6 +374,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (requestedModel === OLLAMA_CHAT_MODEL || (openAIModel && imageDataUrl)) {
+      if (
+        process.env.BROWSER_BACKEND_URL?.trim() &&
+        !isValidBrowserSession(
+          req.cookies.get(BROWSER_SESSION_COOKIE)?.value,
+          getBrowserSessionSecret()
+        )
+      ) {
+        return NextResponse.json(
+          { error: 'Sign in to Markus before using the computer-hosted Ollama model.' },
+          { status: 401 }
+        );
+      }
       try {
         const result = await createOllamaResponse(message, imageDataUrl, pageContext);
         return NextResponse.json({

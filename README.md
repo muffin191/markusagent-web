@@ -208,13 +208,15 @@ expose desktop mouse/keyboard control, arbitrary form filling, or unconfirmed br
 
 For owner-only browser control from the hosted site without deploying a second backend, you can run
 `hosted_browser_tunnel.py` on the computer running the local Flask backend, then publish only its
-browser-action routes through a temporary Cloudflare Quick Tunnel. Set `AUTOMATION_ACCESS_KEY` to
-the same random value (32+ characters) on the tunnel process and in the website deployment; set
+browser-action routes through a temporary Cloudflare Quick Tunnel. The bridge can also relay chat
+to locally running Ollama, so normal Mistral chat does not need OpenAI API billing. Set
+`AUTOMATION_ACCESS_KEY` to the same random value (32+ characters) on the tunnel process and in the website deployment; set
 `BROWSER_BACKEND_URL` in the website deployment to the tunnel's HTTPS URL. Also set
 `BROWSER_CONTROL_ENABLED=true`, `BROWSER_CONTROL_PASSWORD` (20+ characters), and
 `BROWSER_CONTROL_SESSION_SECRET` (32+ characters) on the website. Do not change
 `JARVIS_BACKEND_URL`; it remains the chat/STS backend setting. The tunnel bridge binds only to
-loopback, requires the shared key, and forwards only the allowlisted browser endpoints.
+loopback, requires the shared key, and forwards only allowlisted browser and Ollama chat endpoints.
+Hosted Mistral chat through the PC relay requires signing in to Markus first.
 
 The Quick Tunnel URL is temporary and changes when restarted. Browser tools only work while the
 computer, local Flask backend, and tunnel are running. This is a free testing setup, not an always-on
